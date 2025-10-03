@@ -1,0 +1,27 @@
+{
+  "name": "appointments-service",
+  "version": "1.0.0",
+  "main": "dist/handlers/appointment.handler.js",
+  "scripts": {
+    "build": "tsc",
+    "deploy": "sls deploy --stage dev",
+    "start": "sls offline start",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.379.0",
+    "@aws-sdk/lib-dynamodb": "^3.379.0",
+    "@aws-sdk/client-sns": "^3.379.0",
+    "@aws-sdk/client-sqs": "^3.379.0",
+    "@aws-sdk/client-eventbridge": "^3.379.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.114",
+    "@types/node": "^20.5.1",
+    "serverless": "^3.38.0",
+    "serverless-plugin-typescript": "^2.1.4",
+    "typescript": "^5.2.2",
+    "jest": "^29.6.1",
+    "@types/jest": "^29.5.3"
+  }
+}

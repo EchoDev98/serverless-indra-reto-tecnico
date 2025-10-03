@@ -1,0 +1,15 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PutEventsCommand = exports.PublishCommand = exports.eventBridgeClient = exports.sqsClient = exports.ddbDocClient = exports.dynamoClient = exports.snsClient = void 0;
+const client_sns_1 = require("@aws-sdk/client-sns");
+Object.defineProperty(exports, "PublishCommand", { enumerable: true, get: function () { return client_sns_1.PublishCommand; } });
+const client_dynamodb_1 = require("@aws-sdk/client-dynamodb");
+const lib_dynamodb_1 = require("@aws-sdk/lib-dynamodb");
+const client_sqs_1 = require("@aws-sdk/client-sqs");
+const client_eventbridge_1 = require("@aws-sdk/client-eventbridge");
+Object.defineProperty(exports, "PutEventsCommand", { enumerable: true, get: function () { return client_eventbridge_1.PutEventsCommand; } });
+exports.snsClient = new client_sns_1.SNSClient({});
+exports.dynamoClient = new client_dynamodb_1.DynamoDBClient({});
+exports.ddbDocClient = lib_dynamodb_1.DynamoDBDocumentClient.from(exports.dynamoClient);
+exports.sqsClient = new client_sqs_1.SQSClient({});
+exports.eventBridgeClient = new client_eventbridge_1.EventBridgeClient({});

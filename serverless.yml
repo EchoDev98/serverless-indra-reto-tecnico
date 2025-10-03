@@ -1,0 +1,193 @@
+service: appointments-service
+frameworkVersion: '3'
+provider:
+  name: aws
+  runtime: nodejs18.x
+  region: sa-east-1
+  stage: ${opt:stage, 'dev'}
+  environment:
+    DYNAMO_TABLE: ${self:service}-appointments-${self:provider.stage}
+    APPOINTMENTS_BUS_NAME: appointments-bus-${self:provider.stage}
+  iamRoleStatements:
+    - Effect: Allow
+      Action:
+        - dynamodb:PutItem
+        - dynamodb:GetItem
+        - dynamodb:Query
+        - dynamodb:UpdateItem
+      Resource:
+        - arn:aws:dynamodb:sa-east-1:886436953718:table/appointments-service-appointments-dev
+    - Effect: Allow
+      Action:
+        - sns:Publish
+      Resource:
+        - Fn::GetAtt: [AppointmentsTopic, TopicArn]
+    - Effect: Allow
+      Action:
+        - events:PutEvents
+      Resource:
+        - !GetAtt AppointmentsBus.Arn
+
+resources:
+  Resources:
+    AppointmentsDynamoTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.DYNAMO_TABLE}
+        AttributeDefinitions:
+          - AttributeName: insuredId
+            AttributeType: S
+          - AttributeName: scheduleId
+            AttributeType: N
+        KeySchema:
+          - AttributeName: insuredId
+            KeyType: HASH
+          - AttributeName: scheduleId
+            KeyType: RANGE
+        BillingMode: PAY_PER_REQUEST
+
+    AppointmentsTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: !Sub appointments-topic-${AWS::StackName}-${AWS::Region}
+
+    SQSPE:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: !Sub SQS_PE_${AWS::StackName}
+
+    SQSCL:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: !Sub SQS_CL_${AWS::StackName}
+
+    SubPE:
+      Type: AWS::SNS::Subscription
+      Properties:
+        TopicArn: !Ref AppointmentsTopic
+        Protocol: sqs
+        Endpoint: !GetAtt SQSPE.Arn
+        FilterPolicy:
+          countryISO:
+            - "PE"
+
+    SubCL:
+      Type: AWS::SNS::Subscription
+      Properties:
+        TopicArn: !Ref AppointmentsTopic
+        Protocol: sqs
+        Endpoint: !GetAtt SQSCL.Arn
+        FilterPolicy:
+          countryISO:
+            - "CL"
+
+    AppointmentsBus:
+      Type: AWS::Events::EventBus
+      Properties:
+        Name: !Sub appointments-bus-${self:provider.stage}
+
+    ConfirmationQueue:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: !Sub appointment-confirmation-queue-${self:provider.stage}-${AWS::StackName}
+
+    AppointmentConfirmationRule:
+      Type: AWS::Events::Rule
+      Properties:
+        EventBusName: !Ref AppointmentsBus
+        EventPattern:
+          source:
+            - "appointments.service"
+          detail-type:
+            - "appointment.confirmation"
+        Targets:
+          - Arn: !GetAtt ConfirmationQueue.Arn
+            Id: "TargetForConfirmationQueue"
+
+    ConfirmationQueuePolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues:
+          - !Ref ConfirmationQueue
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: events.amazonaws.com
+              Action: sqs:SendMessage
+              Resource: !GetAtt ConfirmationQueue.Arn
+
+    SQSPEPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues:
+          - !Ref SQSPE
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: sns.amazonaws.com
+              Action: SQS:SendMessage
+              Resource: !GetAtt SQSPE.Arn
+              Condition:
+                ArnEquals:
+                  aws:SourceArn: !Ref AppointmentsTopic
+
+    SQSCLPolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues:
+          - !Ref SQSCL
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: sns.amazonaws.com
+              Action: SQS:SendMessage
+              Resource: !GetAtt SQSCL.Arn
+              Condition:
+                ArnEquals:
+                  aws:SourceArn: !Ref AppointmentsTopic
+  Outputs:
+    AppointmentsTopicArn:
+      Value: !Ref AppointmentsTopic
+      Export:
+        Name: AppointmentsTopicArn
+
+functions:
+  appointment:
+    handler: dist/handlers/appointment.handler
+    events:
+      - http:
+          path: appointments
+          method: post
+      - http:
+          path: appointments/{insuredId}
+          method: get
+    environment:
+      SNS_TOPIC_ARN:
+        Fn::GetAtt: [AppointmentsTopic, TopicArn]
+
+  appointment_pe:
+    handler: dist/handlers/appointment_pe.handler
+    events:
+      - sqs:
+          arn:
+            Fn::GetAtt: [SQSPE, Arn]
+
+  appointment_cl:
+    handler: dist/handlers/appointment_cl.handler
+    events:
+      - sqs:
+          arn:
+            Fn::GetAtt: [SQSCL, Arn]
+
+  appointment_confirm_consumer:
+    handler: dist/handlers/appointmentConfirm.handler
+    events:
+      - sqs:
+          arn:
+            Fn::GetAtt: [ConfirmationQueue, Arn]
